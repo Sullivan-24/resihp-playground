@@ -37,7 +37,8 @@ filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-exclude = ["simulator", "Executor.py", "preprocess.py", "pipeline_generation_test.py", "aggregate_results.py", "data"]
+extend-exclude = ["simulator", "Executor.py", "preprocess.py", "pipeline_generation_test.py", "aggregate_results.py", "data",
+                  "tests/test_device_memory_limits.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]

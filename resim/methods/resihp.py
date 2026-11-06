@@ -23,7 +23,7 @@ from ..metrics import compute_metrics
 from ..plan import F, Op, Plan, Worker
 from ..policies import AdaptivePolicy
 from ..sim import ListScheduler, local_rank
-from .base import Context, Method, counts_to_partition, uniform_partition
+from .base import Context, Method, counts_to_partition, healthy_partition, uniform_partition
 
 
 @dataclass
@@ -232,8 +232,11 @@ class ResiHP(Method):
 
         candidates = []
         uniform = [hi - lo for lo, hi in uniform_partition(L, n)]
-        seed = proportional()
-        for start in (uniform, seed):
+        starts = [uniform, proportional()]
+        if n == p.pp:
+            starts.insert(0, [hi - lo for lo, hi in healthy_partition(ctx)])
+        seed = starts[-1]
+        for start in starts:
             if start not in candidates:
                 candidates.append(start)
         current = list(seed)
@@ -251,12 +254,16 @@ class ResiHP(Method):
             current = trial
             if current not in candidates:
                 candidates.append(current)
+        keep = starts[0] if n == p.pp else None
         candidates.sort(key=proxy)
-        expanded = [[0] * p.pp for _ in candidates]
-        for row, counts in zip(expanded, candidates):
+        chosen = candidates[: self.max_partition_candidates]
+        if keep is not None and keep not in chosen:
+            chosen.append(keep)
+        expanded = [[0] * p.pp for _ in chosen]
+        for row, counts in zip(expanded, chosen):
             for s, c in zip(live_stages, counts):
                 row[s] = c
-        return expanded[: self.max_partition_candidates]
+        return expanded
 
     # ------------------------------------------------------------- §6.3 DP
     def build(self, ctx: Context, view: Cluster, choices: dict, counts: list[int], delta: int,
@@ -328,7 +335,7 @@ class ResiHP(Method):
     def plan(self, ctx: Context) -> Plan:
         p = ctx.scenario.parallel
         view = ctx.belief(knows_slow=True, knows_links=True)
-        base_layers = uniform_partition(ctx.scenario.model.num_layers, p.pp)
+        base_layers = healthy_partition(ctx)
         choices, notes = self.tp_step(ctx, view, base_layers)
         dead_stages = [s for s in range(p.pp) if not any(choices[(d, s)] for d in range(p.dp))]
         partitions = self.candidate_partitions(ctx, view, choices)
@@ -360,10 +367,10 @@ class ResiHP(Method):
             plan.decisions.append(
                 f"PP: every DP replica of stage(s) {dead_stages} failed; the stage is removed and its layers redistributed."
             )
-        uniform = [hi - lo for lo, hi in base_layers]
+        healthy = [hi - lo for lo, hi in base_layers]
         chosen = [c for c in counts if c > 0]
-        if chosen != uniform:
-            plan.decisions.append(f"PP: layer partition {uniform} -> {chosen}.")
+        if chosen != healthy:
+            plan.decisions.append(f"PP: layer partition {healthy} -> {chosen}.")
         moves = plan.meta["migrations"]
         if moves:
             by_kind: dict[str, int] = defaultdict(int)

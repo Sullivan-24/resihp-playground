@@ -6,10 +6,10 @@ from ..plan import Plan
 from .base import (
     Context,
     Method,
+    base_orders,
     base_split,
     build_plan,
     checkpoint_restart_layouts,
-    static_orders,
     surviving_replicas,
 )
 
@@ -17,14 +17,14 @@ from .base import (
 class FaultFree(Method):
     name = "fault_free"
     label = "Fault-free"
-    summary = "The same job on a healthy cluster: an upper bound for every method."
+    summary = "The same job on a healthy cluster, with the shared healthy plan every method starts from."
     knowledge = "n/a (no failures)"
     healthy_truth = True
 
     def plan(self, ctx: Context) -> Plan:
         p = ctx.scenario.parallel
         plan = build_plan(self.name, checkpoint_restart_layouts(ctx, list(range(p.dp))), base_split(ctx))
-        static_orders(plan, p.schedule)
+        base_orders(plan, ctx)
         return plan
 
 
@@ -43,7 +43,7 @@ class NoMitigation(Method):
         if not replicas:
             return Plan.infeasible(self.name, "every DP replica lost a GPU; there is no healthy replica to restart on")
         plan = build_plan(self.name, checkpoint_restart_layouts(ctx, replicas), base_split(ctx))
-        static_orders(plan, p.schedule)
+        base_orders(plan, ctx)
         if len(replicas) < p.dp:
             plan.decisions.append(
                 f"Fail-stop: restart from checkpoint on DP replicas {replicas} "

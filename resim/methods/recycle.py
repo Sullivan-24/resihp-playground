@@ -23,10 +23,19 @@ from collections import defaultdict
 from ..executor import TimingModel
 from ..metrics import worker_tails
 from ..plan import Plan, Worker
-from ..policies import QuotaPriorityPolicy
+from ..policies import AdaptivePolicy, QuotaPriorityPolicy
 from ..sim import ListScheduler, local_rank
 from ..solvers import build_problem, solve
-from .base import Context, Method, uniform_partition
+from .base import (
+    Context,
+    Method,
+    base_orders,
+    base_split,
+    build_plan,
+    checkpoint_restart_layouts,
+    healthy_partition,
+    warmup_caps,
+)
 
 
 def normalization_cost(failures: int, dp: int, pp: int, microbatches: int) -> int:
@@ -115,6 +124,11 @@ class ReCycle(Method):
                 return Plan.infeasible(
                     self.name, f"every DP replica of stage {s} failed: no functional peer to reroute to; training aborts"
                 )
+        if not dead and not view.slow_gpus() and not view.link_faults():
+            # Nothing ReCycle knows of to adapt to: it keeps running the job's normal schedule.
+            plan = build_plan(self.name, checkpoint_restart_layouts(ctx, list(range(p.dp))), base_split(ctx))
+            base_orders(plan, ctx)
+            return plan
         decisions: list[str] = []
         roles = {(d, s): (d, s) for d in range(p.dp) for s in range(p.pp)}
         if dead:
@@ -129,7 +143,7 @@ class ReCycle(Method):
             else:
                 decisions.append("Failure Normalization: counts not realizable; failures kept in place.")
 
-        layers = uniform_partition(ctx.scenario.model.num_layers, p.pp)
+        layers = healthy_partition(ctx)
         workers: dict[int, Worker] = {}
         role_wid: dict[tuple[int, int], int] = {}
         failed_roles: set[tuple[int, int]] = set()
@@ -175,13 +189,19 @@ class ReCycle(Method):
         )
         timing = TimingModel(plan, view, ctx.cost, blocking=ctx.blocking)
         rank = local_rank(plan)
+        key = lambda op: (rank[op.mb], op.mb)  # noqa: E731
         quota = {wid: p.pp - w.stage for wid, w in workers.items()}
         replicas = {s: sum(1 for w in workers.values() if w.stage == s) for s in range(p.pp)}
         slots = {wid: ctx.cost.activation_slots(w.layers, w.tp, replicas[w.stage]) for wid, w in workers.items()}
-        heuristic = ListScheduler(plan, timing, QuotaPriorityPolicy(
-            quota, key=lambda op: (rank[op.mb], op.mb), memory_slots=slots))
-        heuristic.run()
-        warm_start = {wid: list(ops) for wid, ops in plan.orders.items()}
+        # Warm start: the better of a ZB-H1-style quota schedule and the job's base schedule.
+        warm_start, warm_makespan = None, float("inf")
+        for policy in (QuotaPriorityPolicy(quota, key=key, memory_slots=slots), AdaptivePolicy(warmup_caps(plan, ctx.cost), key=key)):
+            heuristic = ListScheduler(plan, timing, policy)
+            heuristic.run()
+            makespan = max(heuristic.end.values(), default=0.0)
+            if makespan < warm_makespan - 1e-9:
+                warm_start, warm_makespan = {wid: list(ops) for wid, ops in plan.orders.items()}, makespan
+        plan.orders = {wid: list(ops) for wid, ops in warm_start.items()}
         tails = worker_tails(plan, ctx.cost, view) if ctx.scenario.options.include_sync else {}
         problem = build_problem(plan, timing, ctx.cost, tails, plan.staggered_optimizer,
                                 ctx.scenario.options.enforce_memory, hint_orders=warm_start)

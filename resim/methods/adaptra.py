@@ -20,7 +20,7 @@ from ..executor import TimingModel
 from ..plan import B, F, Op, Plan
 from ..policies import QuotaPriorityPolicy
 from ..sim import ListScheduler, local_rank
-from .base import Context, Method, build_plan, checkpoint_restart_layouts, surviving_replicas
+from .base import Context, Method, base_orders, base_split, build_plan, checkpoint_restart_layouts, surviving_replicas
 
 
 def initial_warmup(num_stages: int, max_activations: int, num_microbatches: int) -> list[int]:
@@ -71,10 +71,17 @@ class Adaptra(Method):
         if not replicas:
             return Plan.infeasible(self.name, "every DP replica lost a GPU; Adaptra cannot tolerate fail-stop")
         layouts = checkpoint_restart_layouts(ctx, replicas)
+        belief = ctx.belief(knows_slow=True, knows_links=True)
+        if not belief.slow_gpus() and not belief.link_faults():
+            # No straggler to adapt to: the job keeps its normal schedule.
+            plan = build_plan(self.name, layouts, base_split(ctx))
+            base_orders(plan, ctx)
+            if len(replicas) < p.dp:
+                plan.decisions.append(f"Fail-stop: checkpoint-restart on DP replicas {replicas}.")
+            return plan
         plan = build_plan(self.name, layouts, split=True)
         if len(replicas) < p.dp:
             plan.decisions.append(f"Fail-stop: checkpoint-restart on DP replicas {replicas}.")
-        belief = ctx.belief(knows_slow=True, knows_links=True)
         timing = TimingModel(plan, belief, ctx.cost, blocking=ctx.blocking)
 
         initial: dict[int, int] = {}

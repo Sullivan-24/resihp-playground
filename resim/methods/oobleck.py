@@ -28,10 +28,10 @@ from .base import (
     Method,
     PipelineLayout,
     assign_microbatches,
+    base_orders,
     base_split,
     build_plan,
     counts_to_partition,
-    static_orders,
 )
 
 
@@ -287,7 +287,7 @@ class Oobleck(Method):
             if per_pipeline[i] > 0
         ]
         plan = build_plan(self.name, layouts, split=base_split(ctx))
-        static_orders(plan, p.schedule)
+        base_orders(plan, ctx)
         plan.decisions.append(f"Templates: {', '.join(f'{n} units -> {list(templates[n].counts)}' for n in sizes)}.")
         if dead:
             plan.decisions.append(

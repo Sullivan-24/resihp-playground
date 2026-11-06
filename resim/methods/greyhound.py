@@ -24,12 +24,12 @@ from .base import (
     Method,
     PipelineLayout,
     assign_microbatches,
+    base_orders,
     base_split,
     build_plan,
+    healthy_partition,
     split_evenly,
-    static_orders,
     surviving_replicas,
-    uniform_partition,
 )
 
 
@@ -58,7 +58,7 @@ def layouts_for(groups: dict[int, list[tuple[GpuId, ...]]], counts: Sequence[int
 
 def estimate_iteration(ctx: Context, view: Cluster, layouts: list[PipelineLayout], split: bool) -> float:
     plan = build_plan("estimate", layouts, split)
-    static_orders(plan, ctx.scenario.parallel.schedule)
+    base_orders(plan, ctx)
     trace = replay(plan, TimingModel(plan, view, ctx.cost, blocking=ctx.blocking), ctx.cost)
     return compute_metrics(plan, trace, ctx.scenario, ctx.cost, view).iteration_ms
 
@@ -72,7 +72,7 @@ def per_microbatch_time(ctx: Context, view: Cluster, stages: list[tuple[GpuId, .
     for n in (lo, hi):
         layout = PipelineLayout(pipeline=0, stage_gpus=stages, layers=layers, mbs=list(range(n)))
         plan = build_plan("profile", [layout], split)
-        static_orders(plan, ctx.scenario.parallel.schedule)
+        base_orders(plan, ctx)
         times.append(replay(plan, TimingModel(plan, view, ctx.cost, blocking=ctx.blocking), ctx.cost).makespan)
     return (times[1] - times[0]) / (hi - lo)
 
@@ -124,7 +124,7 @@ class Greyhound(Method):
         p = ctx.scenario.parallel
         view = ctx.belief(knows_slow=True, knows_links=True)
         split = base_split(ctx)
-        layers = uniform_partition(ctx.scenario.model.num_layers, p.pp)
+        layers = healthy_partition(ctx)
         replicas = surviving_replicas(ctx)
         total = p.global_microbatches
         groups = {d: [tuple(ctx.truth.group(d, s)) for s in range(p.pp)] for d in replicas}
@@ -165,7 +165,7 @@ class Greyhound(Method):
         pinned = [item for item in scored if item[1] == self.level]
         best = pinned[0] if pinned else min(scored, key=lambda item: item[0])
         plan = build_plan(self.name, best[2], split)
-        static_orders(plan, p.schedule)
+        base_orders(plan, ctx)
         if len(replicas) < p.dp:
             plan.decisions.append(f"Fail-stop: checkpoint-restart on DP replicas {replicas}.")
         for estimate, level, _, note in scored:
@@ -210,7 +210,7 @@ class GreyhoundOracle(Greyhound):
                     if t < best_time - 1e-9:
                         best_time, current, improved = t, trial, True
         plan = build_plan(self.name, layouts_for({d: groups[d] for d in order}, current, layers), split)
-        static_orders(plan, ctx.scenario.parallel.schedule)
+        base_orders(plan, ctx)
         plan.decisions = base.decisions + [f"Oracle tuning: micro-batches {current} ({best_time:.1f} ms)."]
         plan.meta = dict(base.meta)
         return plan

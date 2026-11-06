@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ..cluster import Cluster, GpuId
 from ..cost import CostModel
-from ..executor import TimingModel, Trace, replay
+from ..executor import TimingModel, Trace, replay, replica_counts
 from ..metrics import Metrics, compute_metrics
 from ..plan import Plan, Worker
+from ..policies import AdaptivePolicy
 from ..schedules import schedule_splits_backward, stage_order
+from ..sim import ListScheduler, local_rank
 from ..spec import Scenario
 from ..validate import validate
 
@@ -115,6 +118,79 @@ def static_orders(plan: Plan, schedule: str) -> None:
     plan.orders = orders
 
 
+def warmup_caps(plan: Plan, cost: CostModel) -> dict[int, int]:
+    """Live-activation cap per worker: what fits in memory, at most twice the pipeline depth."""
+    replicas = replica_counts(plan)
+    depth = Counter(w.pipeline for w in plan.workers.values())
+    return {
+        wid: max(1, min(cost.activation_slots(w.layers, w.tp, replicas[w.layers]), 2 * depth[w.pipeline]))
+        for wid, w in plan.workers.items()
+    }
+
+
+def base_orders(plan: Plan, ctx: Context) -> None:
+    """The job's base schedule for any pipeline shape: the simulator's list scheduler
+    (F/B alternation, W deferred into bubbles, memory-capped warm-up) on the healthy
+    cost model. Methods that do not re-plan their schedule run this order as is."""
+    view = ctx.truth.believed(knows_slow=False, knows_links=False)
+    rank = local_rank(plan)
+    policy = AdaptivePolicy(warmup_caps(plan, ctx.cost), key=lambda op: (rank[op.mb], op.mb))
+    ListScheduler(plan, TimingModel(plan, view, ctx.cost, blocking=ctx.blocking), policy).run()
+
+
+_HEALTHY_PARTITIONS: dict[str, tuple[int, ...]] = {}
+
+
+def healthy_partition(ctx: Context) -> list[tuple[int, int]]:
+    """The job's layer partition: the fastest candidate on the fault-free cluster under
+    the base schedule. Every method starts from it, so results under failures differ
+    only in how each method reacts."""
+    scenario = ctx.scenario.healthy()
+    key = scenario.key()
+    if key not in _HEALTHY_PARTITIONS:
+        _HEALTHY_PARTITIONS[key] = tuple(_search_healthy_partition(Context.build(scenario)))
+    return counts_to_partition(_HEALTHY_PARTITIONS[key])
+
+
+def _search_healthy_partition(ctx: Context) -> list[int]:
+    p = ctx.scenario.parallel
+    n, num_layers = p.pp, ctx.scenario.model.num_layers
+    uniform = [hi - lo for lo, hi in uniform_partition(num_layers, n)]
+    head = ctx.cost.head_times(p.tp).total / max(ctx.cost.layer_times(p.tp).total, 1e-12)
+
+    def load(counts: list[int]) -> list[float]:
+        return [c + (head if i == n - 1 else 0.0) for i, c in enumerate(counts)]
+
+    candidates, current = [uniform], list(uniform)
+    while True:
+        loads = load(current)
+        hi = max(range(n), key=lambda i: loads[i])
+        lo = min(range(n), key=lambda i: loads[i])
+        if hi == lo or current[hi] <= 1:
+            break
+        trial = list(current)
+        trial[hi] -= 1
+        trial[lo] += 1
+        if max(load(trial)) >= max(loads) - 1e-12:
+            break
+        current = trial
+        candidates.append(current)
+
+    best, best_ms = uniform, float("inf")
+    for counts in candidates:
+        layers = counts_to_partition(counts)
+        if any(ctx.cost.activation_slots(rng, p.tp, p.dp) < 1 for rng in layers):
+            continue
+        plan = build_plan("partition", checkpoint_restart_layouts(ctx, list(range(p.dp)), layers=layers), base_split(ctx))
+        base_orders(plan, ctx)
+        _, metrics, issues = evaluate(plan, ctx)
+        if issues:
+            continue
+        if metrics.iteration_ms < best_ms - 1e-9:
+            best, best_ms = counts, metrics.iteration_ms
+    return best
+
+
 def surviving_replicas(ctx: Context) -> list[int]:
     dead = ctx.truth.dead_groups(ctx.scenario.options.failure_unit)
     return [d for d in range(ctx.scenario.parallel.dp) if all((d, s) not in dead for s in range(ctx.scenario.parallel.pp))]
@@ -125,7 +201,7 @@ def checkpoint_restart_layouts(ctx: Context, replicas: Sequence[int], counts: Se
     """Megatron's default reaction to fail-stop: restart from the checkpoint on the
     replicas whose GPUs are all healthy, keeping the global batch."""
     p = ctx.scenario.parallel
-    layers = layers or uniform_partition(ctx.scenario.model.num_layers, p.pp)
+    layers = layers or healthy_partition(ctx)
     if counts is None:
         counts = split_evenly(p.global_microbatches, len(replicas))
     mbs = assign_microbatches(counts)
