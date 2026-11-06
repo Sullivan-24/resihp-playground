@@ -56,8 +56,8 @@ class SchedulingProblem:
         from collections import deque
 
         incoming: dict[Op, list[tuple[Op, float]]] = {op: [] for op in self.ops}
-        for pred, succ, l in self.precedences:
-            incoming[succ].append((pred, lag(l)))
+        for pred, succ, lag_ms in self.precedences:
+            incoming[succ].append((pred, lag(lag_ms)))
         nxt: dict[Op, Op] = {}
         indegree = {op: len(incoming[op]) for op in self.ops}
         for ops in orders.values():
@@ -66,8 +66,8 @@ class SchedulingProblem:
                 indegree[b] += 1
         outgoing: dict[Op, list[tuple[Op, float]]] = {op: [] for op in self.ops}
         for succ, preds in incoming.items():
-            for pred, l in preds:
-                outgoing[pred].append((succ, l))
+            for pred, gap in preds:
+                outgoing[pred].append((succ, gap))
         start: dict[Op, float] = {op: 0 for op in self.ops}
         queue = deque(op for op in self.ops if indegree[op] == 0)
         done = 0
@@ -75,8 +75,8 @@ class SchedulingProblem:
             op = queue.popleft()
             done += 1
             finish = start[op] + duration(op)
-            for succ, l in outgoing[op]:
-                start[succ] = max(start[succ], finish + l)
+            for succ, gap in outgoing[op]:
+                start[succ] = max(start[succ], finish + gap)
                 indegree[succ] -= 1
                 if indegree[succ] == 0:
                     queue.append(succ)

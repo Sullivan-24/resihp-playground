@@ -229,15 +229,17 @@ class StrengthenedReCycle(ReCycle):
         from .greyhound import minmax_allocation
 
         p = ctx.scenario.parallel
+        live = [d for d in range(p.dp) if any((d, s) in role_wid for s in range(p.pp))]
         per_mb = []
-        for d in range(p.dp):
-            stage_times = [
+        for d in live:
+            per_mb.append(max(
                 ctx.cost.stage_times(workers[role_wid[(d, s)]].layers, p.tp).total
                 * view.worker_slowdown(workers[role_wid[(d, s)]].gpus)
                 for s in range(p.pp)
                 if (d, s) in role_wid
-            ]
-            per_mb.append(max(stage_times))
-        counts = minmax_allocation(p.global_microbatches, per_mb)
+            ))
+        counts = [0] * p.dp
+        for d, c in zip(live, minmax_allocation(p.global_microbatches, per_mb)):
+            counts[d] = c
         decisions.append(f"Greyhound S2: per-micro-batch time {[round(t, 1) for t in per_mb]} ms -> {counts}.")
         return counts
