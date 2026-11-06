@@ -35,7 +35,9 @@ def _run_timeline(request_json: dict) -> list[dict]:
 
 
 class Runner:
-    def __init__(self, workers: int | None = None, cache_size: int = 512, processes: bool = True):
+    def __init__(self, workers: int | None = None, cache_size: int = 512, processes: bool | None = None):
+        if processes is None:
+            processes = os.environ.get("RESIM_EXECUTOR", "process") != "thread"
         self.workers = workers or int(os.environ.get("RESIM_WORKERS", max(1, min(4, os.cpu_count() or 1))))
         self.pool: Executor = (ProcessPoolExecutor if processes else ThreadPoolExecutor)(max_workers=self.workers)
         self.cache: OrderedDict[str, dict] = OrderedDict()
