@@ -116,6 +116,9 @@ class CustomCosts(BaseModel):
 class Options(BaseModel):
     comm_semantics: Literal["overlapped", "blocking"] = "overlapped"
     include_sync: bool = True
+    # Megatron/DeepSpeed overlap gradient reduction with the backward pass, leaving
+    # only the last bucket (one layer) exposed; False exposes the whole all-reduce.
+    overlap_grad_reduce: bool = True
     enforce_memory: bool = True
     failure_unit: Literal["tp_group", "node"] = "tp_group"
     solver_backend: Literal["cpsat", "gurobi"] = "cpsat"

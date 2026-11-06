@@ -45,8 +45,8 @@ def solve_gurobi(problem: SchedulingProblem, time_limit_s: float, memory_workers
         for a, b in combinations(ops, 2):
             o = model.addVar(vtype=GRB.BINARY)
             after[(a, b)] = o  # 1 if b runs after a
-            model.addGenConstrIndicator(o, True, start[b] >= end[a])
-            model.addGenConstrIndicator(o, False, start[a] >= end[b])
+            model.addGenConstrIndicator(o, True, start[b] >= start[a] + problem.busy(a))
+            model.addGenConstrIndicator(o, False, start[a] >= start[b] + problem.busy(b))
 
     def runs_before(a: Op, b: Op):
         return after[(a, b)] if (a, b) in after else 1 - after[(b, a)]
@@ -79,7 +79,7 @@ def solve_gurobi(problem: SchedulingProblem, time_limit_s: float, memory_workers
     model.setObjective(period, GRB.MINIMIZE)
 
     if problem.hint_orders:
-        hint = problem.times_from_orders(problem.hint_orders, problem.duration.__getitem__, float)
+        hint = problem.times_from_orders(problem.hint_orders, problem.duration.__getitem__, float, problem.busy)
         if hint is not None:
             for op, t in hint.items():
                 start[op].Start = t

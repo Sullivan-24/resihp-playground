@@ -259,7 +259,8 @@ class ResiHP(Method):
         return expanded[: self.max_partition_candidates]
 
     # ------------------------------------------------------------- §6.3 DP
-    def build(self, ctx: Context, view: Cluster, choices: dict, counts: list[int]) -> Plan | None:
+    def build(self, ctx: Context, view: Cluster, choices: dict, counts: list[int], delta: int,
+              feasibility: str = "memory") -> Plan | None:
         p = ctx.scenario.parallel
         cost = ctx.cost
         live_stages = [s for s in range(p.pp) if counts[s] > 0]
@@ -296,13 +297,19 @@ class ResiHP(Method):
         )
         live_per_stage = {j: sum(1 for w in peers[j] if w not in dead) for j in peers}
         cap: dict[int, int] = {}
+        memory_slots: dict[int, int] = {}
         for wid, w in workers.items():
             slots = cost.activation_slots(w.layers, w.tp, live_per_stage[w.stage])
             if wid not in dead and slots < 1:
                 return None
+            memory_slots[wid] = max(1, slots)
+            # Warm-up depth preference (legacy MAX_ACTIVATION_COUNTS = 2 x stages), never above memory.
             cap[wid] = max(1, min(slots, 2 * len(live_stages)))
         rank = local_rank(plan)
-        migration = ProgressAwareMigration(peers, dead, ctx.scenario.options.resihp_delta, cap, rank)
+        # MemoryFeasible at projected arrival: "memory" checks HBM capacity; "depth" also
+        # requires a free warm-up slot so the migrated forward can start soon.
+        budget = memory_slots if feasibility == "memory" else cap
+        migration = ProgressAwareMigration(peers, dead, delta, budget, rank)
         policy = _Dead(AdaptivePolicy(cap, key=lambda op: (rank[op.mb], op.mb)), dead)
         timing = TimingModel(plan, view, cost, blocking=ctx.blocking)
         ListScheduler(plan, timing, policy, hook=migration).run()
@@ -314,6 +321,8 @@ class ResiHP(Method):
         plan.route_time = {}
         plan.meta["migrations"] = migration.log
         plan.meta["partition"] = [counts[s] for s in live_stages]
+        plan.meta["delta"] = delta
+        plan.meta["feasibility"] = feasibility
         return plan
 
     def plan(self, ctx: Context) -> Plan:
@@ -326,15 +335,22 @@ class ResiHP(Method):
         if not partitions:
             return Plan.infeasible(self.name, "no stage has a usable worker")
 
+        # Every candidate is simulated before it is emitted (§6.3), so the scheduler can
+        # afford to pick the partition and the progress-gap threshold delta jointly.
+        base_delta = ctx.scenario.options.resihp_delta
+        variants = [(d, f) for f in ("memory", "depth") for d in sorted({base_delta, base_delta + 1})]
         best: tuple[float, Plan, list[int]] | None = None
         for counts in partitions:
-            plan = self.build(ctx, view, choices, counts)
-            if plan is None:
-                continue
-            trace = replay(plan, TimingModel(plan, view, ctx.cost, blocking=ctx.blocking), ctx.cost)
-            iteration = compute_metrics(plan, trace, ctx.scenario, ctx.cost, view).iteration_ms
-            if best is None or iteration < best[0] - 1e-9:
-                best = (iteration, plan, counts)
+            for delta, feasibility in variants:
+                plan = self.build(ctx, view, choices, counts, delta, feasibility)
+                if plan is None:
+                    break
+                trace = replay(plan, TimingModel(plan, view, ctx.cost, blocking=ctx.blocking), ctx.cost)
+                iteration = compute_metrics(plan, trace, ctx.scenario, ctx.cost, view).iteration_ms
+                if best is None or iteration < best[0] - 1e-9:
+                    best = (iteration, plan, counts)
+                if not plan.meta["migrations"]:
+                    break
         if best is None:
             return Plan.infeasible(self.name, "no layer partition fits in memory")
         _, plan, counts = best

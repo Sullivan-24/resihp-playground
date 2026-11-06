@@ -24,9 +24,14 @@ class SchedulingProblem:
     tail: dict[int, float]
     staggered: bool
     hint_orders: dict[int, list[Op]] | None = None
+    # Worker occupancy of each op: its duration plus, under blocking P2P, the send.
+    occupancy: dict[Op, float] = field(default_factory=dict)
+
+    def busy(self, op: Op) -> float:
+        return self.occupancy.get(op, self.duration[op])
 
     def horizon_ms(self) -> float:
-        work = sum(self.duration.values())
+        work = sum(self.busy(op) for op in self.ops)
         lags = sum(lag for *_, lag in self.precedences)
         return work + lags + max(self.tail.values(), default=0.0)
 
@@ -50,10 +55,12 @@ class SchedulingProblem:
                     break
         return bad
 
-    def times_from_orders(self, orders: dict[int, list[Op]], duration, lag) -> dict[Op, float] | None:
+    def times_from_orders(self, orders: dict[int, list[Op]], duration, lag, occupy=None) -> dict[Op, float] | None:
         """Earliest start times of a fixed per-worker order, in the caller's time units
         (so a warm start stays exactly feasible after rounding)."""
         from collections import deque
+
+        occupy = occupy or duration
 
         incoming: dict[Op, list[tuple[Op, float]]] = {op: [] for op in self.ops}
         for pred, succ, lag_ms in self.precedences:
@@ -82,7 +89,7 @@ class SchedulingProblem:
                     queue.append(succ)
             if op in nxt:
                 succ = nxt[op]
-                start[succ] = max(start[succ], finish)
+                start[succ] = max(start[succ], start[op] + occupy(op))
                 indegree[succ] -= 1
                 if indegree[succ] == 0:
                     queue.append(succ)
@@ -138,7 +145,9 @@ def build_problem(plan: Plan, timing: TimingModel, cost: CostModel, tails: dict[
                 mem_delta[op], mem_at_start[op] = -freed, False
             elif op.kind == W:
                 mem_delta[op], mem_at_start[op] = -act * (1 - ACT_RELEASED_BY_B), False
+    occupancy = {op: duration[op] + timing.send_block(op, worker[op]) for op in ops}
     return SchedulingProblem(
+        occupancy=occupancy,
         ops=ops,
         worker=worker,
         duration=duration,

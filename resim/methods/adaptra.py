@@ -77,7 +77,9 @@ class Adaptra(Method):
         belief = ctx.belief(knows_slow=True, knows_links=True)
         timing = TimingModel(plan, belief, ctx.cost, blocking=ctx.blocking)
 
-        quota: dict[int, int] = {}
+        initial: dict[int, int] = {}
+        adapted: dict[int, int] = {}
+        notes: dict[int, tuple[list[int], list[int], list[int], bool]] = {}
         for layout in layouts:
             route = plan.routes[layout.mbs[0]]
             mb0 = layout.mbs[0]
@@ -88,26 +90,48 @@ class Adaptra(Method):
             slots = ctx.cost.activation_slots(head.layers, head.tp, len(replicas))
             x = initial_warmup(len(route), slots, len(layout.mbs))
             violated = eq1_violations(x, t_f, t_b, comm)
-            if violated:
-                x = adapted_warmup(len(layout.mbs), t_f, t_b, comm)
+            x2 = adapted_warmup(len(layout.mbs), t_f, t_b, comm) if violated else x
+            # Detecting a slow link switches on the decoupled data plane (§5); Eq. 1 only
+            # decides whether the warm-up quotas must be re-planned (§4.2).
+            slots_of = [(plan.workers[w].gpus[0][0], plan.workers[w].gpus[0][1]) for w in route]
+            slow_link = any(belief.link_fault(slots_of[s], slots_of[s + 1]) != (0.0, 1.0) for s in range(len(route) - 1))
+            if slow_link or violated:
                 plan.delegated_workers.update(route)
-                plan.decisions.append(
-                    f"Pipeline {layout.pipeline}: Eq. 1 violated on links {violated}; "
-                    f"Algorithm 2 sets warm-up forwards {x} and enables the decoupled data plane."
-                )
-            else:
-                plan.decisions.append(f"Pipeline {layout.pipeline}: Algorithm 1 warm-up forwards {x}.")
+            notes[layout.pipeline] = (violated, x, x2, slow_link)
             for s, wid in enumerate(route):
-                quota[wid] = x[s]
-        plan.meta["warmup"] = {wid: q for wid, q in quota.items()}
+                initial[wid], adapted[wid] = x[s], x2[s]
 
-        timing = TimingModel(plan, belief, ctx.cost, blocking=ctx.blocking)
         rank = local_rank(plan)
-        slots = {
+        memory_slots = {
             wid: ctx.cost.activation_slots(w.layers, w.tp, len(replicas))
             for wid, w in plan.workers.items()
             if wid not in plan.delegated_workers
         }
-        policy = QuotaPriorityPolicy(quota, key=lambda op: (rank[op.mb], op.mb), memory_slots=slots)
-        ListScheduler(plan, timing, policy).run()
+
+        def schedule(quota: dict[int, int]) -> tuple[float, dict]:
+            trial_timing = TimingModel(plan, belief, ctx.cost, blocking=ctx.blocking)
+            policy = QuotaPriorityPolicy(quota, key=lambda op: (rank[op.mb], op.mb), memory_slots=memory_slots)
+            sched = ListScheduler(plan, trial_timing, policy)
+            sched.run()
+            return max(sched.end.values()), dict(plan.orders)
+
+        # Adaptra's analytical model decides whether the adapted warm-up pays off; with
+        # few micro-batches the N - 2S clip can leave Algorithm 2 worse than Algorithm 1.
+        best_quota, (makespan, orders) = initial, schedule(initial)
+        if adapted != initial:
+            alt = schedule(adapted)
+            if alt[0] < makespan - 1e-9:
+                best_quota, (makespan, orders) = adapted, alt
+        plan.orders = orders
+        for pipeline, (violated, x, x2, slow_link) in notes.items():
+            if not violated:
+                plane = "; slow link detected, decoupled data plane on" if slow_link else ""
+                plan.decisions.append(f"Pipeline {pipeline}: Algorithm 1 warm-up forwards {x}{plane}.")
+                continue
+            used = x2 if best_quota is adapted else x
+            plan.decisions.append(
+                f"Pipeline {pipeline}: Eq. 1 violated on links {violated}; decoupled data plane on; "
+                f"warm-up forwards {used} (Algorithm {'2' if best_quota is adapted else '1, Algorithm 2 predicted slower'})."
+            )
+        plan.meta["warmup"] = dict(best_quota)
         return plan

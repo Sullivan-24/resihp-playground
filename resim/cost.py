@@ -42,6 +42,7 @@ class CostModel:
         self.hw = scenario.hardware
         self.par = scenario.parallel
         self.custom = scenario.custom_costs
+        self.overlap_grad_reduce = scenario.options.overlap_grad_reduce
         self.num_layers = self.model.num_layers
         self._layer_times = lru_cache(maxsize=None)(self._compute_layer_times)
         self._head_times = lru_cache(maxsize=None)(self._compute_head_times)
@@ -153,10 +154,12 @@ class CostModel:
             seconds += (tp_dst - 1) / tp_dst * nbytes / (self.hw.nvlink_gbs * 1e9)
         return self.hw.p2p_latency_ms + seconds * 1e3 * bandwidth_factor + extra_ms
 
-    def host_staging_ms(self) -> float:
+    def host_staging_ms(self, chunks: int = 8) -> float:
+        """Extra latency of Adaptra's CPU-side delegation: the D2H, RDMA and H2D copies are
+        pipelined in chunks, so only one chunk's copy on each side is exposed."""
         if self.custom is not None:
             return 0.0
-        return 2 * self.message_bytes() / (self.hw.pcie_gbs * 1e9) * 1e3
+        return 2 * self.message_bytes() / chunks / (self.hw.pcie_gbs * 1e9) * 1e3
 
     def allreduce_ms(self, nbytes: float, n: int, same_node: bool) -> float:
         if n <= 1:
@@ -167,7 +170,13 @@ class CostModel:
     def sync_ms(self, layers: tuple[int, int], tp: int, n_replicas: int, same_node: bool) -> float:
         if self.custom is not None:
             return self.custom.sync_ms if n_replicas > 1 else 0.0
-        grads = self.stage_params(layers) / tp * BF16
+        if self.overlap_grad_reduce:
+            # Only the bucket of the last layer to finish backward (the stage's first
+            # layer, plus the embedding on stage 0) is left exposed.
+            start = layers[0]
+            grads = self.stage_params((start, start + 1)) / tp * BF16
+        else:
+            grads = self.stage_params(layers) / tp * BF16
         return self.allreduce_ms(grads, n_replicas, same_node)
 
     def optimizer_ms(self, layers: tuple[int, int], tp: int, n_replicas: int) -> float:

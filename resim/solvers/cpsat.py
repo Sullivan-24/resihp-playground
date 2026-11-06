@@ -10,6 +10,7 @@ from ..plan import Op
 from .model import SchedulingProblem, SolveResult
 
 MEMORY_UNIT = 1 << 20  # bytes per reservoir level unit
+RELATIVE_GAP = 0.005  # stop once the incumbent is proven within 0.5% of optimal
 
 
 def solve_cpsat(problem: SchedulingProblem, time_limit_s: float, memory_workers: set[int] | None = None) -> SolveResult:
@@ -29,10 +30,11 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float, memory_workers:
     intervals: dict[Op, cp_model.IntervalVar] = {}
     for op in problem.ops:
         d = max(0, ticks(problem.duration[op]))
+        occupied = max(d, ticks(problem.busy(op)))
         s = model.new_int_var(0, horizon, f"s_{op.kind}{op.mb}_{op.stage}")
         start[op] = s
         end[op] = s + d
-        intervals[op] = model.new_fixed_size_interval_var(s, d, f"i_{op.kind}{op.mb}_{op.stage}")
+        intervals[op] = model.new_fixed_size_interval_var(s, occupied, f"i_{op.kind}{op.mb}_{op.stage}")
 
     for pred, succ, lag in problem.precedences:
         model.add(start[succ] >= end[pred] + ticks(lag))
@@ -70,7 +72,10 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float, memory_workers:
 
     if problem.hint_orders:
         hint = problem.times_from_orders(
-            problem.hint_orders, lambda op: max(0, ticks(problem.duration[op])), ticks
+            problem.hint_orders,
+            lambda op: max(0, ticks(problem.duration[op])),
+            ticks,
+            lambda op: max(max(0, ticks(problem.duration[op])), ticks(problem.busy(op))),
         )
         if hint is not None:
             for op, t in hint.items():
@@ -79,6 +84,7 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float, memory_workers:
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = max(0.05, time_limit_s)
     solver.parameters.num_workers = max(1, min(8, os.cpu_count() or 1))
+    solver.parameters.relative_gap_limit = RELATIVE_GAP
     t0 = time.perf_counter()
     status = solver.solve(model)
     wall = time.perf_counter() - t0
