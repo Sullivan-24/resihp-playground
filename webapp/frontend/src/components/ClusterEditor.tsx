@@ -50,7 +50,7 @@ export function ClusterEditor() {
         <span className="flex items-center gap-2">
           {t("cluster")}
           <span className="font-mono text-[11px] normal-case tracking-normal text-slate-400">
-            {D * P * T} GPUs · {nodes} nodes · TP{T}×DP{D}×PP{P}
+            {D * P * T} {t("gpuUnit")} · {nodes} {t("nodeUnit")} · TP{T}×DP{D}×PP{P}
           </span>
         </span>
       }

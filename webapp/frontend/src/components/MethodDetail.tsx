@@ -2,6 +2,7 @@ import { Brain, Eye, ListChecks } from "lucide-react";
 import { useMemo } from "react";
 import { METHOD_ZH } from "../i18n";
 import { fmt, fmtMs, methodColor, pct, pipelineColor, useT } from "../lib";
+import { KNOWLEDGE_ZH, tr } from "../translate";
 import { useApp } from "../store";
 import type { MethodResult } from "../types";
 import { EChart } from "./EChart";
@@ -29,16 +30,16 @@ export function MethodDetail({ result }: { result: MethodResult }) {
       lineStyle: { type: "dashed", color: "#ef4444", width: 1.2 },
       showSymbol: false,
       silent: true,
-      endLabel: { show: true, formatter: `usable HBM ${fmt(m.capacity_gb, 0)} GB`, color: "#ef4444", fontSize: 10, offset: [-112, -10] },
+      endLabel: { show: true, formatter: `${t("usableHbm")} ${fmt(m.capacity_gb, 0)} GB`, color: "#ef4444", fontSize: 10, offset: [-112, -10] },
     };
     return {
       grid: { left: 40, right: 16, top: 24, bottom: 36 },
       tooltip: { trigger: "axis", valueFormatter: (v: number) => `${fmt(v, 1)} GB` },
-      xAxis: { type: "value", name: "time (ms)", nameLocation: "middle", nameGap: 24, splitLine: { show: false }, axisLabel: { fontSize: 10 } },
+      xAxis: { type: "value", name: t("timeMs"), nameLocation: "middle", nameGap: 24, splitLine: { show: false }, axisLabel: { fontSize: 10 } },
       yAxis: { type: "value", name: "GB", nameGap: 10, max: Math.ceil((m.capacity_gb * 1.08) / 10) * 10, axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { opacity: 0.15 } } },
       series: [...series, capacity],
     };
-  }, [result, m]);
+  }, [result, m, t]);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
@@ -48,23 +49,23 @@ export function MethodDetail({ result }: { result: MethodResult }) {
             <span className="h-3 w-3 rounded-full" style={{ background: methodColor(result.method) }} />
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{result.label}</h3>
             {result.valid ? <Badge tone="green">{t("valid")}</Badge> : <Badge tone="red">{result.feasible ? t("invalid") : t("infeasible")}</Badge>}
-            <span className="ml-auto font-mono text-[11px] text-slate-400">plan {fmt(result.solveMs, 1)} ms</span>
+            <span className="ml-auto font-mono text-[11px] text-slate-400" title={t("planTimeTip")}>{t("planTime")} {fmt(result.solveMs, 1)} ms</span>
           </div>
           <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{lang === "zh" ? METHOD_ZH[result.method] ?? result.summary : result.summary}</p>
           <p className="mt-2 flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-            <Eye size={14} className="mt-0.5 shrink-0" /> <span><b>{t("knowledge")}:</b> {result.knowledge}</span>
+            <Eye size={14} className="mt-0.5 shrink-0" /> <span><b>{t("knowledge")}:</b> {lang === "zh" ? KNOWLEDGE_ZH[result.method] ?? result.knowledge : result.knowledge}</span>
           </p>
         </div>
         {m && (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             <Stat label={t("throughput")} value={`${fmt(m.throughput, 2)}`} unit={t("samplesPerSec")} accent />
             <Stat label={t("iteration")} value={fmtMs(m.iteration_ms)} />
-            <Stat label="compute / sync" value={`${fmtMs(m.compute_ms)} / ${fmtMs(m.sync_ms)}`} />
+            <Stat label={t("computeSync")} value={`${fmtMs(m.compute_ms)} / ${fmtMs(m.sync_ms)}`} />
             <Stat label={t("bubble")} value={pct(m.bubble_ratio)} />
             <Stat label={t("peakMem")} value={`${fmt(m.peak_memory_gb, 1)} GB`} unit={`/ ${fmt(m.capacity_gb, 0)} GB`} />
             <Stat label={t("gpus")} value={`${m.gpus_used} / ${m.gpus_total}`} />
             <Stat label={t("migrations")} value={String(m.migrations)} />
-            <Stat label="tokens/s" value={fmt(m.tokens_per_s, 0)} />
+            <Stat label={t("tokensPerSec")} value={fmt(m.tokens_per_s, 0)} />
           </div>
         )}
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-white/[0.02]">
@@ -74,7 +75,7 @@ export function MethodDetail({ result }: { result: MethodResult }) {
               {result.decisions.map((d, i) => (
                 <li key={i} className="flex gap-2">
                   <span className="mt-0.5 font-mono text-[10px] text-slate-400">{String(i + 1).padStart(2, "0")}</span>
-                  <span>{d}</span>
+                  <span>{tr(d, lang)}</span>
                 </li>
               ))}
             </ol>
@@ -83,8 +84,8 @@ export function MethodDetail({ result }: { result: MethodResult }) {
           )}
           {result.issues.length > 0 && (
             <div className="mt-3 rounded-lg bg-rose-500/10 p-2 text-xs text-rose-600 dark:text-rose-300">
-              <div className="mb-1 flex items-center gap-1 font-semibold"><ListChecks size={13} />validation</div>
-              {result.issues.map((x, i) => <div key={i}>{x}</div>)}
+              <div className="mb-1 flex items-center gap-1 font-semibold"><ListChecks size={13} />{t("validationIssues")}</div>
+              {result.issues.map((x, i) => <div key={i}>{tr(x, lang)}</div>)}
             </div>
           )}
         </div>

@@ -37,7 +37,7 @@ export default function App() {
         </div>
       )}
       {!catalog ? (
-        <div className="grid h-[70vh] place-items-center text-slate-400">Loading…</div>
+        <div className="grid h-[70vh] place-items-center text-slate-400">{t("loading")}</div>
       ) : (
         <main className="mx-auto max-w-[1680px] px-5 py-5">
           {tab === "schedule" && (
@@ -81,7 +81,7 @@ export default function App() {
         </main>
       )}
       <footer className="mx-auto max-w-[1680px] px-5 pb-8 pt-2 text-center text-[11px] text-slate-400">
-        ResiHP: Taming LLM Training Failures with Dynamic Hybrid Parallelism · simulation results only: every number comes from the same validated executor.
+        {t("footer")}
       </footer>
     </div>
   );

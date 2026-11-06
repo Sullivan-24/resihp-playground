@@ -42,9 +42,15 @@ export function Header() {
             title={t("share")}
             onClick={async () => {
               if (!scenario) return;
-              await navigator.clipboard.writeText(shareUrl(scenario));
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1600);
+              const url = shareUrl(scenario);
+              window.history.replaceState(null, "", url);
+              try {
+                await navigator.clipboard.writeText(url);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1600);
+              } catch {
+                window.prompt(t("share"), url);
+              }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
           >
@@ -55,6 +61,7 @@ export function Header() {
             href="https://arxiv.org/abs/2605.06374"
             target="_blank"
             rel="noreferrer"
+            title={t("paper")}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
           >
             <FileText size={16} />
@@ -63,7 +70,7 @@ export function Header() {
           <button onClick={() => setLang(lang === "en" ? "zh" : "en")} className="rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">
             {t("langToggle")}
           </button>
-          <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">
+          <button title={t("toggleTheme")} aria-label={t("toggleTheme")} onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">
             {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>

@@ -25,6 +25,15 @@ jobs:
         run: |
           python scripts/bench_presets.py --healthy toy mixed
           python scripts/bench_presets.py fail-slow-medium fail-stop-tp mixed node-crash slow-link toy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: webapp/frontend/package-lock.json
+      - name: Every backend sentence has a Chinese translation
+        run: |
+          (cd webapp/frontend && npm ci --no-audit --no-fund)
+          python scripts/check_translations.py
 
   frontend:
     runs-on: ubuntu-latest

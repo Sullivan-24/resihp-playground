@@ -264,11 +264,11 @@ export function Gantt({ primary, secondary }: { primary: MethodResult; secondary
         {KIND_NAMES.map((k, i) => (
           <span key={k} className="flex items-center gap-1">
             <span className="h-2.5 w-4 rounded-sm" style={{ background: KIND_COLORS[i] }} />
-            {k === "F" ? "Forward" : k === "B" ? "Backward (input)" : "Backward (weight)"}
+            {k === "F" ? t("kindF") : k === "B" ? t("kindB") : t("kindW")}
           </span>
         ))}
         <span className="flex items-center gap-1">
-          <span className="h-2.5 w-4 rounded-sm border border-dashed border-pink-400" /> migrated
+          <span className="h-2.5 w-4 rounded-sm border border-dashed border-pink-400" /> {t("migrated")}
         </span>
         <span className="ml-auto hidden lg:inline">{t("zoomHint")}</span>
       </div>

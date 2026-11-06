@@ -1,11 +1,12 @@
 import { AlertTriangle, CheckCircle2, GitCompare, Loader2, XCircle } from "lucide-react";
 import { fmt, fmtMs, methodColor, pct, useT } from "../lib";
 import { scenarioKey, useApp } from "../store";
+import { SOLVER_STATUS_ZH, tr } from "../translate";
 import { Badge, Panel } from "./ui";
 
 export function Leaderboard() {
   const t = useT();
-  const { order, results, running, selected, select, compare, setCompare, scenario, runKey } = useApp();
+  const { order, results, running, selected, select, compare, setCompare, scenario, runKey, lang } = useApp();
   if (order.length === 0) return null;
   const stale = runKey !== null && runKey !== scenarioKey(scenario);
   const ours = results.resihp?.metrics?.throughput;
@@ -22,7 +23,7 @@ export function Leaderboard() {
       title={t("leaderboard")}
       right={
         <>
-          {stale && <Badge tone="amber">scenario changed: press Simulate</Badge>}
+          {stale && <Badge tone="amber">{t("staleScenario")}</Badge>}
           {running && <Loader2 size={15} className="animate-spin text-sky-400" />}
         </>
       }
@@ -71,7 +72,7 @@ export function Leaderboard() {
                     {m.migrations > 0 && <span title={t("migrations")}>⇄ {m.migrations}</span>}
                     {r.solver && (
                       <span title={t("solver")}>
-                        ∑ {r.solver.backend} {r.solver.status}
+                        ∑ {r.solver.backend} {lang === "zh" ? SOLVER_STATUS_ZH[r.solver.status] ?? r.solver.status : r.solver.status}
                         {r.solver.gap !== null && r.solver.gap > 1e-6 ? ` · ${t("gap")} ${pct(r.solver.gap)}` : ""}
                       </span>
                     )}
@@ -80,8 +81,8 @@ export function Leaderboard() {
               ) : (
                 <div className="flex min-w-0 items-center gap-2 text-xs text-rose-500 dark:text-rose-300">
                   <AlertTriangle size={14} className="shrink-0" />
-                  <span className="truncate" title={r.reason ?? ""}>
-                    {t("infeasible")}: {r.reason}
+                  <span className="truncate" title={tr(r.reason ?? "", lang)}>
+                    {t("infeasible")}: {tr(r.reason ?? "", lang)}
                   </span>
                 </div>
               )}

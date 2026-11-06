@@ -1,8 +1,9 @@
 import { Loader2, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { TKey } from "../i18n";
+import { PRESET_ZH, type TKey } from "../i18n";
 import { fmt, methodColor, useT } from "../lib";
 import { timelineKey, useApp } from "../store";
+import { tr } from "../translate";
 import type { EventKind, TraceEvent } from "../types";
 import { EChart } from "./EChart";
 import { Badge, Button, Field, NumberInput, Panel, Segmented, Select } from "./ui";
@@ -27,7 +28,7 @@ function target(e: TraceEvent): string {
 
 export function TimelineView() {
   const t = useT();
-  const { catalog, timeline, setTimeline, loadTimelinePreset, runTimeline, timelineRunning, timelineResults, timelineKey: runKey, scenario, methods, theme } = useApp();
+  const { catalog, timeline, setTimeline, loadTimelinePreset, runTimeline, timelineRunning, timelineResults, timelineKey: runKey, scenario, methods, theme, lang } = useApp();
   const [view, setView] = useState<View>("time");
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export function TimelineView() {
           symbolSize: 9,
           z: 6,
           itemStyle: { color, borderColor: theme === "dark" ? "#0b1020" : "#fff", borderWidth: 1 },
-          tooltip: { trigger: "item", formatter: (p: { data: [number, number, string] }) => `<b>${r.label}</b><br/>${p.data[2]}` },
+          tooltip: { trigger: "item", formatter: (p: { data: [number, number, string] }) => `<b>${r.label}</b><br/>${tr(p.data[2], lang)}` },
           data: r.notes.map(([time, text]) => {
             const point = r.points.find((p) => p[1] >= time) ?? last;
             return [time, point ? y(point) : 0, text];
@@ -101,7 +102,7 @@ export function TimelineView() {
       yAxis: { type: "value", name: view === "progress" ? t("samplesTrained") : t("samplesPerSec"), nameLocation: "middle", nameGap: 42, splitLine: { lineStyle: { opacity: 0.15 } } },
       series,
     };
-  }, [timelineResults, timeline, view, t, theme]);
+  }, [timelineResults, timeline, view, t, theme, lang]);
 
   if (!catalog || !timeline) return null;
   const par = timeline.scenario.parallel;
@@ -121,12 +122,15 @@ export function TimelineView() {
       <div className="space-y-4">
         <Panel title={t("presets")}>
           <div className="grid gap-1.5">
-            {catalog.timelinePresets.map((p) => (
-              <button key={p.id} onClick={() => loadTimelinePreset(p.id)} className="rounded-lg border border-transparent px-3 py-2 text-left text-sm text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-white/10 dark:hover:bg-white/5">
-                <div className="font-medium">{p.title}</div>
-                <div className="text-[11px] text-slate-500">{p.description}</div>
-              </button>
-            ))}
+            {catalog.timelinePresets.map((p) => {
+              const text = lang === "zh" ? PRESET_ZH[p.id] ?? p : p;
+              return (
+                <button key={p.id} onClick={() => loadTimelinePreset(p.id)} className="rounded-lg border border-transparent px-3 py-2 text-left text-sm text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-white/10 dark:hover:bg-white/5">
+                  <div className="font-medium">{text.title}</div>
+                  <div className="text-[11px] text-slate-500">{text.description}</div>
+                </button>
+              );
+            })}
           </div>
           {scenario && (
             <Button

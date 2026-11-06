@@ -1,5 +1,5 @@
 import { Loader2, Play } from "lucide-react";
-import { METHOD_ZH } from "../i18n";
+import { METHOD_ZH, PRESET_ZH } from "../i18n";
 import { methodColor, useT } from "../lib";
 import { useApp } from "../store";
 import type { ParallelSpec } from "../types";
@@ -29,21 +29,24 @@ export function ScenarioPanel() {
       <section className="panel p-4">
         <h2 className="panel-title mb-3">{t("presets")}</h2>
         <div className="scrollbar-thin grid max-h-[340px] gap-1.5 overflow-y-auto pr-1">
-          {catalog.presets.map((preset) => (
-            <button
-              key={preset.id}
-              onClick={() => loadPreset(preset.id)}
-              title={preset.description}
-              className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
-                presetId === preset.id
-                  ? "border-sky-400/60 bg-sky-50 text-sky-900 dark:bg-sky-400/10 dark:text-sky-100"
-                  : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-white/10 dark:hover:bg-white/5"
-              }`}
-            >
-              <div className="font-medium">{preset.title}</div>
-              <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">{preset.description}</div>
-            </button>
-          ))}
+          {catalog.presets.map((preset) => {
+            const text = lang === "zh" ? PRESET_ZH[preset.id] ?? preset : preset;
+            return (
+              <button
+                key={preset.id}
+                onClick={() => loadPreset(preset.id)}
+                title={text.description}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
+                  presetId === preset.id
+                    ? "border-sky-400/60 bg-sky-50 text-sky-900 dark:bg-sky-400/10 dark:text-sky-100"
+                    : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:hover:border-white/10 dark:hover:bg-white/5"
+                }`}
+              >
+                <div className="font-medium">{text.title}</div>
+                <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">{text.description}</div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
