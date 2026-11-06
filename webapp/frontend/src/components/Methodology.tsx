@@ -44,6 +44,7 @@ const EVIDENCE: Bi[] = [
   { en: "Oobleck: the template generator matches the upstream Rust unit tests; batch distribution is checked against brute force.", zh: "Oobleck：模板生成与上游 Rust 单元测试一致；批次分配与穷举结果一致。" },
   { en: "Property tests: on random clusters every plan of every system validates, and ResiHP never loses to doing nothing.", zh: "性质测试：在随机集群上所有系统的方案均通过校验，且 ResiHP 从不劣于不做任何处理。" },
   { en: "Shared starting point: on every preset's healthy cluster, all nine systems produce exactly the fault-free throughput (tested).", zh: "同一起点：在每个预设的健康集群上，九个系统的吞吐与无故障参考完全相同（有测试覆盖）。" },
+  { en: "Paper trends are regression tests: the gap to Greyhound widens from weak to severe fail-slow (×1.20 → ×1.39 → ×1.49) while ResiHP keeps over 96% of fault-free throughput; ResiHP keeps surviving GPUs of a broken TP group; it alone survives a node crash that hits both replicas of a stage and alone finishes the frequent-crash trace (Table 6); and Adaptra beats ResiHP in its home scenario.", zh: "论文结论作为回归测试：从轻度到重度慢节点，相对 Greyhound 的优势由 ×1.20 增至 ×1.39、×1.49，且 ResiHP 保持 96% 以上的无故障吞吐；TP 组内宕机时保留存活 GPU；整机宕机同时击中某阶段两个副本时只有 ResiHP 能继续训练，频繁宕机序列（表 6）也只有 ResiHP 能跑完；在 Adaptra 的主场它胜过 ResiHP。" },
 ];
 
 export function Methodology() {
