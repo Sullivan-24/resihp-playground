@@ -4,9 +4,9 @@ export function Panel({ title, right, children, className = "" }: { title?: Reac
   return (
     <section className={`panel ${className}`}>
       {(title || right) && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-2.5 dark:border-white/5">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-200 px-4 py-2.5 dark:border-white/5">
           <h2 className="panel-title">{title}</h2>
-          <div className="flex items-center gap-2">{right}</div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{right}</div>
         </header>
       )}
       <div className="p-4">{children}</div>

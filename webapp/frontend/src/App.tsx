@@ -39,9 +39,9 @@ export default function App() {
       {!catalog ? (
         <div className="grid h-[70vh] place-items-center text-slate-400">{t("loading")}</div>
       ) : (
-        <main className="mx-auto max-w-[1680px] px-5 py-5">
+        <main className="mx-auto max-w-[1680px] px-3 py-4 sm:px-5 sm:py-5">
           {tab === "schedule" && (
-            <div className="grid gap-5 md:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
               <ScenarioPanel />
               <div className="min-w-0 space-y-5">
                 <ClusterEditor />
@@ -50,12 +50,12 @@ export default function App() {
                   <Panel
                     title={t("scheduleTab")}
                     right={
-                      <div className="flex items-center gap-2">
-                        <div className="w-48">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="w-40 sm:w-48">
                           <Select value={selected} options={feasible.map((n) => ({ value: n, label: results[n].label }))} onChange={select} />
                         </div>
                         <span className="text-xs text-slate-400">{t("compareWith")}</span>
-                        <div className="w-48">
+                        <div className="w-40 sm:w-48">
                           <Select
                             value={compare ?? ""}
                             options={[{ value: "", label: t("none") }, ...feasible.filter((n) => n !== selected).map((n) => ({ value: n, label: results[n].label }))]}

@@ -118,7 +118,7 @@ export function TimelineView() {
   });
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]">
       <div className="space-y-4">
         <Panel title={t("presets")}>
           <div className="grid gap-1.5">

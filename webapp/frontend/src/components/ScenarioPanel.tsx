@@ -25,7 +25,7 @@ export function ScenarioPanel() {
     });
 
   return (
-    <aside className="flex flex-col gap-4">
+    <aside className="order-last flex flex-col gap-4 md:order-none">
       <section className="panel p-4">
         <h2 className="panel-title mb-3">{t("presets")}</h2>
         <div className="scrollbar-thin grid max-h-[340px] gap-1.5 overflow-y-auto pr-1">
