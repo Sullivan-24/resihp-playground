@@ -115,6 +115,11 @@ class Greyhound(Method):
     )
     knowledge = "fail-slow after detection (BOCD + validation); fail-stop handled by checkpoint-restart"
 
+    def __init__(self, level: str | None = None):
+        # None picks the best steady-state level; timeline mode pins the level the
+        # ski-rental planner has escalated to.
+        self.level = level
+
     def candidates(self, ctx: Context) -> list[tuple[str, list[PipelineLayout], str]]:
         p = ctx.scenario.parallel
         view = ctx.belief(knows_slow=True, knows_links=True)
@@ -157,7 +162,8 @@ class Greyhound(Method):
         split = base_split(ctx)
         options = self.candidates(ctx)
         scored = [(estimate_iteration(ctx, view, layouts, split), level, layouts, note) for level, layouts, note in options]
-        best = min(scored, key=lambda item: item[0])
+        pinned = [item for item in scored if item[1] == self.level]
+        best = pinned[0] if pinned else min(scored, key=lambda item: item[0])
         plan = build_plan(self.name, best[2], split)
         static_orders(plan, p.schedule)
         if len(replicas) < p.dp:
