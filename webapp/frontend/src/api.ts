@@ -1,8 +1,22 @@
 import type { Catalog, MethodResult, Scenario, TimelineRequest, TimelineResult } from "./types";
 
+/** Turn a FastAPI error body (string detail or pydantic error list) into a readable message. */
+async function httpError(what: string, res: Response): Promise<Error> {
+  let detail = "";
+  try {
+    const body = await res.json();
+    if (typeof body.detail === "string") detail = body.detail;
+    else if (Array.isArray(body.detail))
+      detail = body.detail.map((d: { loc?: (string | number)[]; msg?: string }) => `${(d.loc ?? []).slice(1).join(".")}: ${d.msg ?? ""}`).join("; ");
+  } catch {
+    detail = "";
+  }
+  return new Error(`${what} failed (HTTP ${res.status})${detail ? `: ${detail}` : ""}`);
+}
+
 export async function fetchCatalog(): Promise<Catalog> {
   const res = await fetch("/api/catalog");
-  if (!res.ok) throw new Error(`catalog: HTTP ${res.status}`);
+  if (!res.ok) throw await httpError("Loading the catalog", res);
   return res.json();
 }
 
@@ -24,10 +38,7 @@ export async function simulateStream(
     body: JSON.stringify({ scenario, methods }),
     signal,
   });
-  if (!res.ok || !res.body) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`simulate: HTTP ${res.status} ${detail}`);
-  }
+  if (!res.ok || !res.body) throw await httpError("Simulation", res);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -56,6 +67,6 @@ export async function runTimeline(request: TimelineRequest, signal?: AbortSignal
     body: JSON.stringify(request),
     signal,
   });
-  if (!res.ok) throw new Error(`timeline: HTTP ${res.status} ${await res.text()}`);
+  if (!res.ok) throw await httpError("Timeline", res);
   return (await res.json()).results;
 }

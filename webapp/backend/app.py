@@ -22,6 +22,9 @@ from .runner import Runner
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
+# A public playground shares a few CPU cores; larger jobs belong in a local run.
+LIMITS = {"gpus": 1024, "ops": 12_000, "solver_s": 30.0, "iterations": 5000, "events": 64}
+
 
 class SimulateRequest(BaseModel):
     scenario: Scenario = Field(default_factory=Scenario)
@@ -34,6 +37,21 @@ def _methods(names: list[str] | None) -> list[str]:
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown methods: {unknown}")
     return names
+
+
+def _check_limits(scenario: Scenario) -> None:
+    p = scenario.parallel
+    ops = p.global_microbatches * p.pp * 3
+    problems = []
+    if p.world_size > LIMITS["gpus"]:
+        problems.append(f"{p.world_size} GPUs (limit {LIMITS['gpus']})")
+    if ops > LIMITS["ops"]:
+        problems.append(f"{ops} pipeline ops per iteration (limit {LIMITS['ops']}; reduce micro-batches, DP or PP)")
+    if scenario.options.solver_time_limit_s > LIMITS["solver_s"]:
+        problems.append(f"MILP time limit {scenario.options.solver_time_limit_s:g} s (limit {LIMITS['solver_s']:g} s)")
+    if problems:
+        raise HTTPException(status_code=422, detail="Too large for the hosted playground: " + "; ".join(problems)
+                            + ". Run resim locally for larger jobs.")
 
 
 def create_app(runner: Runner | None = None) -> FastAPI:
@@ -68,17 +86,20 @@ def create_app(runner: Runner | None = None) -> FastAPI:
             "timelinePresets": [{**p, "request": p["request"].model_dump(mode="json")} for p in timeline_presets()],
             "defaults": {"scenario": Scenario().model_dump(mode="json"),
                          "overheads": Overheads().model_dump(mode="json")},
+            "limits": LIMITS,
         }
 
     @app.post("/api/simulate")
     async def simulate(request: SimulateRequest) -> dict:
         names = _methods(request.methods)
+        _check_limits(request.scenario)
         results = {r["method"]: r async for r in app.state.runner.stream(request.scenario, names)}
         return {"scenarioKey": request.scenario.key(), "results": [results[n] for n in names]}
 
     @app.post("/api/simulate/stream")
     async def simulate_stream(request: SimulateRequest) -> StreamingResponse:
         names = _methods(request.methods)
+        _check_limits(request.scenario)
 
         async def events():
             yield f"event: start\ndata: {json.dumps({'scenarioKey': request.scenario.key(), 'methods': names})}\n\n"
@@ -93,6 +114,10 @@ def create_app(runner: Runner | None = None) -> FastAPI:
     async def timeline(request: TimelineRequest) -> dict:
         if request.methods:
             _methods(request.methods)
+        _check_limits(request.scenario)
+        if request.iterations > LIMITS["iterations"] or len(request.events) > LIMITS["events"]:
+            raise HTTPException(status_code=422, detail=f"Timeline limited to {LIMITS['iterations']} iterations "
+                                                        f"and {LIMITS['events']} events on the hosted playground.")
         return {"results": await app.state.runner.timeline(request)}
 
     if FRONTEND_DIST.exists():

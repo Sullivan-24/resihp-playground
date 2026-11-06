@@ -1,0 +1,11 @@
+# The image only needs the new engine, the web app and pyproject.toml.
+*
+!pyproject.toml
+!resim
+!webapp
+webapp/frontend/node_modules
+webapp/frontend/dist
+webapp/frontend/*.tsbuildinfo
+webapp/backend/cache
+**/__pycache__
+**/*.pyc

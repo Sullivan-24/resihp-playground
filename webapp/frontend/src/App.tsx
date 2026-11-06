@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect } from "react";
 import { ClusterEditor } from "./components/ClusterEditor";
 import { Gantt } from "./components/Gantt";
@@ -27,7 +28,14 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 bg-grid dark:bg-ink-950">
       <Header />
-      {error && <div className="mx-auto mt-3 max-w-[1680px] rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-2 text-sm text-rose-600 dark:text-rose-300">{error}</div>}
+      {error && (
+        <div className="mx-auto mt-3 flex max-w-[1680px] items-start gap-3 rounded-xl border border-rose-400/40 bg-rose-500/10 px-4 py-2 text-sm text-rose-600 dark:text-rose-300">
+          <span className="flex-1">{error}</span>
+          <button onClick={() => useApp.setState({ error: null })} className="rounded p-0.5 hover:bg-rose-500/20" title="Dismiss">
+            <X size={15} />
+          </button>
+        </div>
+      )}
       {!catalog ? (
         <div className="grid h-[70vh] place-items-center text-slate-400">Loading…</div>
       ) : (

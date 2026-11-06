@@ -1,0 +1,53 @@
+name: resim
+
+on:
+  push:
+    branches: [main, resim-demo]
+  pull_request:
+
+concurrency:
+  group: resim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[web,dev]"
+      - run: ruff check resim tests/resim webapp/backend scripts
+      - run: python -m pytest
+      - name: Healthy plans tie, failure presets leaderboard
+        run: |
+          python scripts/bench_presets.py --healthy toy mixed
+          python scripts/bench_presets.py fail-slow-medium fail-stop-tp mixed node-crash slow-link toy
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webapp/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: webapp/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  image:
+    needs: [engine, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t resihp-playground .
+      - run: docker run -d --name playground -p 7860:7860 resihp-playground
+      - run: python3 scripts/smoke_test.py http://127.0.0.1:7860
+      - if: failure()
+        run: docker logs playground

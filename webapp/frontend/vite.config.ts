@@ -9,6 +9,11 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks: { echarts: ["echarts/core", "echarts/charts", "echarts/components", "echarts/renderers"], react: ["react", "react-dom"] },
+      },
+    },
   },
 });

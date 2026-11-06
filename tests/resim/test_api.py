@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
+from resim.spec import Scenario
 from webapp.backend.app import create_app
 from webapp.backend.runner import Runner
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(create_app(Runner(workers=2, processes=False))) as c:
+    with TestClient(create_app(Runner(workers=2, processes=False, preset_cache=None))) as c:
         yield c
 
 
@@ -59,3 +61,30 @@ def test_timeline_endpoint(client):
     data = client.post("/api/timeline", json=request).json()
     assert {r["method"] for r in data["results"]} == {"resihp", "no_mitigation"}
     assert all(r["points"] for r in data["results"])
+    reordered = dict(request, methods=["no_mitigation", "resihp"])
+    assert client.post("/api/timeline", json=reordered).json() == data
+
+
+def test_oversized_jobs_are_rejected_with_a_readable_reason(client):
+    scenario = {"parallel": {"tp": 4, "pp": 16, "dp": 32, "microbatches_per_replica": 64}}
+    response = client.post("/api/simulate", json={"scenario": scenario, "methods": ["resihp"]})
+    assert response.status_code == 422
+    assert "hosted playground" in response.json()["detail"]
+    limits = client.get("/api/catalog").json()["limits"]
+    assert limits["gpus"] >= 256
+
+
+def test_preset_cache_serves_identical_requests(tmp_path):
+    scenario = Scenario()
+    cached = {"method": "resihp", "label": "cached"}
+    path = tmp_path / "presets.json"
+    path.write_text(json.dumps({"methods": {f"{scenario.key()}:resihp": cached}, "timelines": {}}))
+    runner = Runner(workers=1, processes=False, preset_cache=path)
+
+    async def collect():
+        return [r async for r in runner.stream(scenario, ["resihp"])]
+
+    try:
+        assert asyncio.run(collect()) == [cached]
+    finally:
+        runner.shutdown()
