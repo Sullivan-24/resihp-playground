@@ -90,7 +90,7 @@ class Adaptra(Method):
             violated = eq1_violations(x, t_f, t_b, comm)
             if violated:
                 x = adapted_warmup(len(layout.mbs), t_f, t_b, comm)
-                plan.delegated = True
+                plan.delegated_workers.update(route)
                 plan.decisions.append(
                     f"Pipeline {layout.pipeline}: Eq. 1 violated on links {violated}; "
                     f"Algorithm 2 sets warm-up forwards {x} and enables the decoupled data plane."
@@ -103,6 +103,11 @@ class Adaptra(Method):
 
         timing = TimingModel(plan, belief, ctx.cost, blocking=ctx.blocking)
         rank = local_rank(plan)
-        policy = QuotaPriorityPolicy(quota, key=lambda op: (rank[op.mb], op.mb))
+        slots = {
+            wid: ctx.cost.activation_slots(w.layers, w.tp, len(replicas))
+            for wid, w in plan.workers.items()
+            if wid not in plan.delegated_workers
+        }
+        policy = QuotaPriorityPolicy(quota, key=lambda op: (rank[op.mb], op.mb), memory_slots=slots)
         ListScheduler(plan, timing, policy).run()
         return plan

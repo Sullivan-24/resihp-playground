@@ -48,7 +48,9 @@ class Plan:
     # Earliest time a (mb, stage) input may be sent to its executor; set when a
     # migration is decided mid-iteration so the transfer cannot start earlier.
     route_time: dict[tuple[int, int], float] = field(default_factory=dict)
-    delegated: bool = False
+    # Workers using Adaptra's decoupled data plane: P2P never blocks their compute,
+    # each transfer pays host staging, and activations may spill to host memory.
+    delegated_workers: set[int] = field(default_factory=set)
     staggered_optimizer: bool = False
     feasible: bool = True
     reason: str | None = None
@@ -67,6 +69,10 @@ class Plan:
             feasible=False,
             reason=reason,
         )
+
+    @property
+    def delegated(self) -> bool:
+        return bool(self.delegated_workers)
 
     def num_stages(self, mb: int) -> int:
         return len(self.routes[mb])

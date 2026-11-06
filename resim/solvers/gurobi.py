@@ -22,7 +22,7 @@ def gurobi_available() -> bool:
     return True
 
 
-def solve_gurobi(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
+def solve_gurobi(problem: SchedulingProblem, time_limit_s: float, memory_workers: set[int] | None = None) -> SolveResult:
     try:
         import gurobipy as gp
         from gurobipy import GRB
@@ -53,7 +53,7 @@ def solve_gurobi(problem: SchedulingProblem, time_limit_s: float) -> SolveResult
 
     for wid, ops in problem.by_worker.items():
         limit = problem.mem_limit[wid]
-        if limit == float("inf"):
+        if limit == float("inf") or (memory_workers is not None and wid not in memory_workers):
             continue
         for b in ops:
             if not problem.mem_at_start[b]:
@@ -78,9 +78,11 @@ def solve_gurobi(problem: SchedulingProblem, time_limit_s: float) -> SolveResult
                 model.addConstr(period >= end[op] + problem.tail[wid])
     model.setObjective(period, GRB.MINIMIZE)
 
-    if problem.hint:
-        for op, t in problem.hint.items():
-            start[op].Start = t
+    if problem.hint_orders:
+        hint = problem.times_from_orders(problem.hint_orders, problem.duration.__getitem__, float)
+        if hint is not None:
+            for op, t in hint.items():
+                start[op].Start = t
     model.optimize()
     wall = time.perf_counter() - t0
     if model.SolCount == 0:
@@ -94,4 +96,5 @@ def solve_gurobi(problem: SchedulingProblem, time_limit_s: float) -> SolveResult
         bound_ms=model.ObjBound,
         wall_s=wall,
         backend="gurobi",
+        starts_ms={op: start[op].X for op in problem.ops},
     )

@@ -12,7 +12,8 @@ from .model import SchedulingProblem, SolveResult
 MEMORY_UNIT = 1 << 20  # bytes per reservoir level unit
 
 
-def solve_cpsat(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
+def solve_cpsat(problem: SchedulingProblem, time_limit_s: float, memory_workers: set[int] | None = None) -> SolveResult:
+    """Solve with activation-memory reservoirs on `memory_workers` only (None = all)."""
     from ortools.sat.python import cp_model
 
     horizon_ms = problem.horizon_ms()
@@ -40,7 +41,8 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
         if len(ops) > 1:
             model.add_no_overlap([intervals[op] for op in ops])
         limit = problem.mem_limit[wid]
-        if ops and limit != float("inf"):
+        constrained = memory_workers is None or wid in memory_workers
+        if ops and constrained and limit != float("inf"):
             times, changes = [], []
             for op in ops:
                 times.append(start[op] if problem.mem_at_start[op] else end[op])
@@ -66,12 +68,16 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
             model.add(period >= last + tail)
     model.minimize(period)
 
-    if problem.hint:
-        for op, t in problem.hint.items():
-            model.add_hint(start[op], ticks(t))
+    if problem.hint_orders:
+        hint = problem.times_from_orders(
+            problem.hint_orders, lambda op: max(0, ticks(problem.duration[op])), ticks
+        )
+        if hint is not None:
+            for op, t in hint.items():
+                model.add_hint(start[op], int(t))
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = time_limit_s
+    solver.parameters.max_time_in_seconds = max(0.05, time_limit_s)
     solver.parameters.num_workers = max(1, min(8, os.cpu_count() or 1))
     t0 = time.perf_counter()
     status = solver.solve(model)
@@ -80,9 +86,8 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
         name = "infeasible" if status == cp_model.INFEASIBLE else "timeout"
         return SolveResult(None, name, wall_s=wall, backend="cp-sat")
 
-    orders: dict[int, list[Op]] = {}
-    for wid, ops in problem.by_worker.items():
-        orders[wid] = sorted(ops, key=lambda op: (solver.value(start[op]), op))
+    starts = {op: solver.value(start[op]) * unit for op in problem.ops}
+    orders = {wid: sorted(ops, key=lambda op: (solver.value(start[op]), op)) for wid, ops in problem.by_worker.items()}
     return SolveResult(
         orders=orders,
         status="optimal" if status == cp_model.OPTIMAL else "feasible",
@@ -90,4 +95,5 @@ def solve_cpsat(problem: SchedulingProblem, time_limit_s: float) -> SolveResult:
         bound_ms=solver.best_objective_bound * unit,
         wall_s=wall,
         backend="cp-sat",
+        starts_ms=starts,
     )

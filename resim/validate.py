@@ -64,6 +64,9 @@ def validate(plan: Plan, trace: Trace, truth: Cluster, cost: CostModel, *, enfor
     if enforce_memory:
         capacity = cost.capacity_bytes()
         for wid, peak in trace.peak_bytes.items():
+            if wid in plan.delegated_workers:
+                # Activations may spill to host memory; model states must still fit.
+                peak = trace.static_bytes[wid]
             if peak > capacity * (1 + 1e-9):
                 issues.append(
                     f"worker {wid} exceeds memory: {peak / 1e9:.1f} GB > {capacity / 1e9:.1f} GB"

@@ -23,12 +23,70 @@ class SchedulingProblem:
     mem_limit: dict[int, float]
     tail: dict[int, float]
     staggered: bool
-    hint: dict[Op, float] | None = None
+    hint_orders: dict[int, list[Op]] | None = None
 
     def horizon_ms(self) -> float:
         work = sum(self.duration.values())
         lags = sum(lag for *_, lag in self.precedences)
         return work + lags + max(self.tail.values(), default=0.0)
+
+    def memory_violations(self, starts: dict[Op, float]) -> set[int]:
+        """Workers whose activation memory exceeds the limit under the given start times."""
+        bad: set[int] = set()
+        for wid, ops in self.by_worker.items():
+            limit = self.mem_limit[wid]
+            if limit == float("inf"):
+                continue
+            events = sorted(
+                (starts[op] if self.mem_at_start[op] else starts[op] + self.duration[op],
+                 0 if self.mem_delta[op] < 0 else 1, self.mem_delta[op])
+                for op in ops
+            )
+            level = 0.0
+            for _, _, delta in events:
+                level += delta
+                if level > limit * (1 + 1e-9):
+                    bad.add(wid)
+                    break
+        return bad
+
+    def times_from_orders(self, orders: dict[int, list[Op]], duration, lag) -> dict[Op, float] | None:
+        """Earliest start times of a fixed per-worker order, in the caller's time units
+        (so a warm start stays exactly feasible after rounding)."""
+        from collections import deque
+
+        incoming: dict[Op, list[tuple[Op, float]]] = {op: [] for op in self.ops}
+        for pred, succ, l in self.precedences:
+            incoming[succ].append((pred, lag(l)))
+        nxt: dict[Op, Op] = {}
+        indegree = {op: len(incoming[op]) for op in self.ops}
+        for ops in orders.values():
+            for a, b in zip(ops, ops[1:]):
+                nxt[a] = b
+                indegree[b] += 1
+        outgoing: dict[Op, list[tuple[Op, float]]] = {op: [] for op in self.ops}
+        for succ, preds in incoming.items():
+            for pred, l in preds:
+                outgoing[pred].append((succ, l))
+        start: dict[Op, float] = {op: 0 for op in self.ops}
+        queue = deque(op for op in self.ops if indegree[op] == 0)
+        done = 0
+        while queue:
+            op = queue.popleft()
+            done += 1
+            finish = start[op] + duration(op)
+            for succ, l in outgoing[op]:
+                start[succ] = max(start[succ], finish + l)
+                indegree[succ] -= 1
+                if indegree[succ] == 0:
+                    queue.append(succ)
+            if op in nxt:
+                succ = nxt[op]
+                start[succ] = max(start[succ], finish)
+                indegree[succ] -= 1
+                if indegree[succ] == 0:
+                    queue.append(succ)
+        return start if done == len(self.ops) else None
 
 
 @dataclass
@@ -40,6 +98,7 @@ class SolveResult:
     wall_s: float = 0.0
     backend: str = ""
     notes: list[str] = field(default_factory=list)
+    starts_ms: dict[Op, float] | None = None
 
     @property
     def gap(self) -> float | None:
@@ -49,7 +108,8 @@ class SolveResult:
 
 
 def build_problem(plan: Plan, timing: TimingModel, cost: CostModel, tails: dict[int, float],
-                  staggered: bool, enforce_memory: bool, hint: dict[Op, float] | None = None) -> SchedulingProblem:
+                  staggered: bool, enforce_memory: bool,
+                  hint_orders: dict[int, list[Op]] | None = None) -> SchedulingProblem:
     ops = list(plan.ops())
     worker = {op: plan.worker_of(op) for op in ops}
     duration = {op: timing.duration(op, worker[op]) for op in ops}
@@ -89,5 +149,5 @@ def build_problem(plan: Plan, timing: TimingModel, cost: CostModel, tails: dict[
         mem_limit=mem_limit,
         tail={wid: tails.get(wid, 0.0) for wid in plan.workers},
         staggered=staggered,
-        hint=hint,
+        hint_orders=hint_orders,
     )

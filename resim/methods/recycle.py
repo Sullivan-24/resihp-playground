@@ -176,12 +176,15 @@ class ReCycle(Method):
         timing = TimingModel(plan, view, ctx.cost, blocking=ctx.blocking)
         rank = local_rank(plan)
         quota = {wid: p.pp - w.stage for wid, w in workers.items()}
-        heuristic = ListScheduler(plan, timing, QuotaPriorityPolicy(quota, key=lambda op: (rank[op.mb], op.mb)))
+        replicas = {s: sum(1 for w in workers.values() if w.stage == s) for s in range(p.pp)}
+        slots = {wid: ctx.cost.activation_slots(w.layers, w.tp, replicas[w.stage]) for wid, w in workers.items()}
+        heuristic = ListScheduler(plan, timing, QuotaPriorityPolicy(
+            quota, key=lambda op: (rank[op.mb], op.mb), memory_slots=slots))
         heuristic.run()
-        hint = dict(heuristic.start)
+        warm_start = {wid: list(ops) for wid, ops in plan.orders.items()}
         tails = worker_tails(plan, ctx.cost, view) if ctx.scenario.options.include_sync else {}
         problem = build_problem(plan, timing, ctx.cost, tails, plan.staggered_optimizer,
-                                ctx.scenario.options.enforce_memory, hint=hint)
+                                ctx.scenario.options.enforce_memory, hint_orders=warm_start)
         result = solve(problem, opts.solver_backend, opts.solver_time_limit_s)
         if result.orders is not None:
             plan.orders = result.orders

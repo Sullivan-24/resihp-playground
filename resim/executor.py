@@ -22,7 +22,7 @@ class TimingModel:
         self.plan = plan
         self.cluster = cluster
         self.cost = cost
-        self.blocking = blocking and not plan.delegated
+        self.blocking = blocking
         self._stage_times = {
             wid: cost.stage_times(w.layers, w.tp).scaled(cluster.worker_slowdown(w.gpus))
             for wid, w in plan.workers.items()
@@ -47,13 +47,13 @@ class TimingModel:
             a, b = self.plan.workers[src], self.plan.workers[dst]
             link = self.cluster.link_fault(self._slot[src], self._slot[dst])
             ms = self.cost.p2p_ms(a.tp, b.tp, self._node[src] == self._node[dst], link)
-            if self.plan.delegated:
+            if src in self.plan.delegated_workers or dst in self.plan.delegated_workers:
                 ms += self.cost.host_staging_ms()
             self._comm[key] = ms
         return self._comm[key]
 
     def send_block(self, op: Op, src: int) -> float:
-        if not self.blocking:
+        if not self.blocking or src in self.plan.delegated_workers:
             return 0.0
         consumer = self.plan.sends_to(op)
         if consumer is None:

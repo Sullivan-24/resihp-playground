@@ -28,24 +28,31 @@ class StaticOrderPolicy:
 
 class QuotaPriorityPolicy:
     """Adaptra's two-phase selection (§4.3): forwards only until the warm-up quota
-    x_i is reached, then B > F > W, keeping at most x_i forwards awaiting backward."""
+    x_i is reached, then B > F > W, keeping at most x_i forwards awaiting backward.
+    `memory_slots` bounds live activations (W releases the rest of an activation)."""
 
-    def __init__(self, quota: dict[int, int], key: OpKey, priority: tuple[str, ...] = (B, F, W)):
+    def __init__(self, quota: dict[int, int], key: OpKey, priority: tuple[str, ...] = (B, F, W),
+                 memory_slots: dict[int, int] | None = None):
         self.quota = quota
         self.key = key
         self.priority = priority
+        self.memory_slots = memory_slots or {}
 
     def select(self, sched: ListScheduler, wid: int, ready: list[Op]) -> Op | None:
         st = sched.state[wid]
         quota = min(self.quota[wid], sched.routed_count(wid, F))
+        slots = self.memory_slots.get(wid, 1 << 30)
         if st.n_f < quota:
             forwards = [op for op in ready if op.kind == F]
-            return min(forwards, key=self.key) if forwards else None
+            if forwards and st.live < slots:
+                return min(forwards, key=self.key)
+            if st.live < slots:
+                return None
         for kind in self.priority:
             candidates = [op for op in ready if op.kind == kind]
             if not candidates:
                 continue
-            if kind == F and st.n_f - st.n_b >= max(1, quota):
+            if kind == F and (st.n_f - st.n_b >= max(1, quota) or st.live >= slots):
                 continue
             return min(candidates, key=self.key)
         return None
