@@ -32,6 +32,7 @@ packages = ["resim", "webapp"]
 [tool.pytest.ini_options]
 testpaths = ["tests/resim"]
 addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using `httpx`"]
 
 [tool.ruff]
 line-length = 120
