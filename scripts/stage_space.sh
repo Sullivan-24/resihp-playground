@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Stage a self-contained Hugging Face Space (Docker SDK) from this repository.
 #
-#   scripts/stage_space.sh [out_dir]                          # default: build/space
-#   hf upload <user>/<space> build/space . --repo-type space  # publish
+#   scripts/stage_space.sh [out_dir]                      # default: build/space
+#   hf repos create <user>/<space> --type space --space-sdk docker --public
+#   hf upload <user>/<space> build/space . --type space   # publish
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
