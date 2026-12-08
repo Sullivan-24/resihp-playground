@@ -1,4 +1,4 @@
-# The image only needs the new engine, the web app and pyproject.toml.
+# The image only needs the engine, the web app and pyproject.toml.
 *
 !pyproject.toml
 !resim

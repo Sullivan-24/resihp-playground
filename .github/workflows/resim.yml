@@ -2,7 +2,7 @@ name: resim
 
 on:
   push:
-    branches: [main, resim-demo]
+    branches: [main]
   pull_request:
 
 concurrency:
